@@ -5,258 +5,270 @@ import pandas as pd
 import re
 from google import genai
 
-# ================= PAGE SETTINGS =================
+# ================= PAGE CONFIG =================
 st.set_page_config(
     page_title="AI Medical Report Summarizer",
     page_icon="🩺",
     layout="wide"
 )
 
-# ================= STYLE =================
+# ================= DESIGN =================
 st.markdown("""
 <style>
 .stApp {
-    background: linear-gradient(135deg,#f0f8ff 0%,#f8fbff 55%,#edf9f5 100%);
-    color: #19324b;
+    background: linear-gradient(135deg,#eff8ff,#f6fbff,#eaf8f4);
 }
 .block-container {
     max-width: 1450px;
-    padding-top: 1.35rem;
-    padding-bottom: 2rem;
+    padding-top: 1.5rem;
 }
-.main-title {
-    text-align: center;
-    padding: 22px 10px 26px;
-}
-.main-title h1 {
-    color: #075b83;
-    font-size: 2.5rem;
-    font-weight: 850;
-}
-.main-title p {
-    color: #526b80;
-    font-size: 1.05rem;
-}
-.section-heading {
-    color: #103d63;
-    font-size: 1.55rem;
-    font-weight: 800;
-    margin: 22px 0 12px;
+h1, h2, h3 {
+    color: #064b73;
 }
 div[data-testid="stMetric"] {
     background: white;
-    border: 1px solid #dceaf5;
-    padding: 17px 18px;
-    border-radius: 17px;
-    box-shadow: 0 5px 18px rgba(20,70,110,.06);
-}
-.summary-banner {
-    background: linear-gradient(120deg,#073b66,#087e8b);
-    color: white;
-    padding: 22px 25px;
-    border-radius: 18px;
-    margin: 8px 0 15px;
-}
-.summary-banner h2 {
-    color: white !important;
-}
-.info-card {
-    background: white;
-    border: 1px solid #dceaf5;
+    border: 1px solid #d6e8f4;
+    padding: 18px;
     border-radius: 16px;
-    padding: 17px 20px;
-    margin: 10px 0;
+    box-shadow: 0 4px 12px #00000008;
 }
-div[data-testid="stFileUploader"] section {
-    background: white;
-    border: 2px dashed #a9cce3;
-    border-radius: 16px;
+.status-high {
+    background: #fee2e2;
+    color: #991b1b;
+    padding: 5px 12px;
+    border-radius: 8px;
+    font-weight: bold;
 }
-.stButton button, .stDownloadButton button {
-    border-radius: 12px;
-    font-weight: 700;
+.status-low {
+    background: #dbeafe;
+    color: #1e40af;
+    padding: 5px 12px;
+    border-radius: 8px;
+    font-weight: bold;
 }
-.footer {
-    text-align: center;
-    color: #71869a;
-    padding: 15px;
+.status-normal {
+    background: #dcfce7;
+    color: #166534;
+    padding: 5px 12px;
+    border-radius: 8px;
+    font-weight: bold;
+}
+.status-unknown {
+    background: #f3f4f6;
+    color: #374151;
+    padding: 5px 12px;
+    border-radius: 8px;
+    font-weight: bold;
 }
 </style>
 """, unsafe_allow_html=True)
 
-# ================= HEADER =================
-st.markdown("""
-<div class="main-title">
-    <h1>🩺 AI Medical Report Summarizer</h1>
-    <p>Understand your medical reports in simple language</p>
-</div>
-""", unsafe_allow_html=True)
-
-st.divider()
+st.title("🩺 AI Medical Report Summarizer")
+st.caption("Understand your medical report in simple language.")
 
 st.info(
-    "🔒 Educational prototype only. This application does not provide "
-    "medical diagnosis or treatment advice."
+    "Educational prototype only. It does not provide diagnosis "
+    "or treatment advice."
 )
 
-# ================= LANGUAGE =================
 language = st.selectbox(
-    "🌐 Choose Summary Language",
+    "🌐 Explanation Language",
     ["English", "Tamil"]
 )
 
-# ================= PDF UPLOAD =================
-st.markdown(
-    '<div class="section-heading">📄 Upload Your Medical Report</div>',
-    unsafe_allow_html=True
-)
-
-st.caption("Upload your medical report in PDF format")
-
 uploaded_pdf = st.file_uploader(
-    "Upload PDF",
-    type=["pdf"],
-    label_visibility="collapsed"
+    "📄 Upload Medical Report (PDF)",
+    type=["pdf"]
 )
 
 # ================= PDF TEXT EXTRACTION =================
-def pdf_extract(file):
-    with fitz.open(stream=file.getvalue(), filetype="pdf") as doc:
-        pages = len(doc)
-        text = "\n".join(
-            page.get_text("text") for page in doc
-        ).strip()
+def extract_pdf_text(pdf_file):
+    doc = fitz.open(
+        stream=pdf_file.getvalue(),
+        filetype="pdf"
+    )
 
-    return text, pages
+    page_count = len(doc)
+    text = "\n".join(page.get_text("text") for page in doc)
+
+    doc.close()
+
+    return text, page_count
 
 
-# ================= RANGE EXTRACTION =================
-def extract_reference_range(text):
+# ================= REFERENCE RANGE PARSER =================
+def extract_range(text):
     """
-    Extract common numeric reference intervals.
-    If no reliable interval is detected, return UNKNOWN.
+    Recognizes common ranges such as:
+    4.0 - 10.0
+    12-16
+    < 5.0
+    > 10.0
+
+    Returns low, high, and readable range.
     """
 
-    text = text.replace("−", "-").replace("–", "-").replace("—", "-")
+    text = text.replace("−", "-")
+    text = text.replace("–", "-")
+    text = text.replace("—", "-")
+    text = text.replace("≤", "<=")
+    text = text.replace("≥", ">=")
 
-    # Example: 4.0 - 10.0, 12-16, 0.5-1.5
-    range_pattern = re.search(
-        r"(?<!\d)([-+]?\d+(?:\.\d+)?)\s*-\s*"
-        r"([-+]?\d+(?:\.\d+)?)(?!\d)",
+    # Normal numeric interval
+    interval = re.search(
+        r"(?<![\d.])"
+        r"([-+]?\d+(?:\.\d+)?)"
+        r"\s*-\s*"
+        r"([-+]?\d+(?:\.\d+)?)"
+        r"(?![\d.])",
         text
     )
 
-    if range_pattern:
-        low = float(range_pattern.group(1))
-        high = float(range_pattern.group(2))
+    if interval:
+        low = float(interval.group(1))
+        high = float(interval.group(2))
 
         if low <= high:
-            return low, high, f"{low:g} - {high:g}"
+            return low, high, f"{low:g} - {high:g}", interval.span()
 
-    # Example: < 5.0 or <= 5.0
-    less_pattern = re.search(
-        r"(?:<|<=|≤)\s*([-+]?\d+(?:\.\d+)?)",
+    # Upper limit
+    less = re.search(
+        r"(?:<=|<)\s*([-+]?\d+(?:\.\d+)?)",
         text
     )
 
-    if less_pattern:
-        high = float(less_pattern.group(1))
-        return None, high, f"Below {high:g}"
+    if less:
+        high = float(less.group(1))
+        return None, high, f"< {high:g}", less.span()
 
-    # Example: > 10 or >= 10
-    greater_pattern = re.search(
-        r"(?:>|>=|≥)\s*([-+]?\d+(?:\.\d+)?)",
+    # Lower limit
+    greater = re.search(
+        r"(?:>=|>)\s*([-+]?\d+(?:\.\d+)?)",
         text
     )
 
-    if greater_pattern:
-        low = float(greater_pattern.group(1))
-        return low, None, f"Above {low:g}"
+    if greater:
+        low = float(greater.group(1))
+        return low, None, f"> {low:g}", greater.span()
 
-    return None, None, "UNKNOWN"
+    return None, None, "UNKNOWN", None
 
 
-# ================= BASIC REPORT PARSER =================
-def basic_parse(text):
-    entries = []
+# ================= ROW PARSER =================
+def parse_lab_rows(text):
+    rows = []
 
-    for raw in text.splitlines():
-        line = re.sub(r"\s+", " ", raw).strip()
+    for original_line in text.splitlines():
 
-        if not line:
+        line = re.sub(r"\s+", " ", original_line).strip()
+
+        if len(line) < 3:
             continue
 
-        match = re.search(
-            r"(?<![A-Za-z])([-+]?\d+(?:\.\d+)?)",
-            line
-        )
-
-        if not match:
-            continue
-
-        label = line[:match.start()].strip(" :-|")
-        rest = line[match.end():].strip(" :-|")
-
-        if len(label) < 2 or sum(ch.isalpha() for ch in label) < 2:
-            continue
-
+        # Ignore likely administrative data
         if re.search(
-            r"\b(date|page|phone|patient|report no|invoice|registration id)\b",
-            label,
+            r"patient name|registration id|address|phone|invoice|"
+            r"report date|lab address|gst|working hours|license",
+            line,
             re.I
         ):
             continue
 
-        result_value = match.group(1)
+        low, high, range_text, range_span = extract_range(line)
 
-        low, high, reference_range = extract_reference_range(rest)
+        if range_span is None:
+            continue
 
-        entries.append({
-            "Parameter": label,
+        # Extract numeric values before the reference range.
+        before_range = line[:range_span[0]]
+
+        numbers = list(
+            re.finditer(
+                r"(?<![A-Za-z])[-+]?\d+(?:\.\d+)?",
+                before_range
+            )
+        )
+
+        if not numbers:
+            continue
+
+        # Common report structure:
+        # Test name | Result | Unit | Reference Range
+        result_match = numbers[-1]
+
+        result_value = result_match.group(0)
+
+        parameter = before_range[:result_match.start()].strip(
+            " :-|"
+        )
+
+        unit_text = before_range[result_match.end():].strip(
+            " :-|"
+        )
+
+        if len(parameter) < 2:
+            continue
+
+        if not re.search(r"[A-Za-z]", parameter):
+            continue
+
+        # Skip table header labels
+        if re.search(
+            r"parameter|reference range|normal range|result",
+            parameter,
+            re.I
+        ):
+            continue
+
+        rows.append({
+            "Parameter": parameter,
             "Result": result_value,
-            "Unit / Reference text": rest[:100],
-            "Reference Range": reference_range,
+            "Unit": unit_text,
+            "Reference Range": range_text,
             "Low Limit": low,
             "High Limit": high
         })
 
-    # Remove duplicate rows
-    deduplicated = []
+    # Deduplicate
+    unique_rows = []
     seen = set()
 
-    for row in entries:
+    for row in rows:
         key = (
             row["Parameter"].lower(),
-            row["Result"]
+            row["Result"],
+            row["Reference Range"]
         )
 
         if key not in seen:
             seen.add(key)
-            deduplicated.append(row)
+            unique_rows.append(row)
 
-    return deduplicated[:100]
+    return unique_rows
 
 
-# ================= CLASSIFICATION =================
-def classify_result(result, low, high):
+# ================= STATUS CLASSIFICATION =================
+def classify(value, low, high):
+
     try:
-        value = float(result)
+        result = float(value)
     except (ValueError, TypeError):
         return "UNKNOWN"
 
     if low is None and high is None:
         return "UNKNOWN"
 
-    if low is not None and value < low:
+    if low is not None and result < low:
         return "LOW"
 
-    if high is not None and value > high:
+    if high is not None and result > high:
         return "HIGH"
 
     return "NORMAL"
 
 
-def status_color(status):
+def get_color(status):
+
     colors = {
         "HIGH": "#fee2e2",
         "LOW": "#dbeafe",
@@ -267,174 +279,148 @@ def status_color(status):
     return colors.get(status, "#f3f4f6")
 
 
-def style_status_table(df):
-    def color_row(row):
-        status = row["Status"]
-
-        if status == "HIGH":
-            color = "background-color: #fee2e2; color: #991b1b;"
-        elif status == "LOW":
-            color = "background-color: #dbeafe; color: #1e40af;"
-        elif status == "NORMAL":
-            color = "background-color: #dcfce7; color: #166534;"
-        else:
-            color = "background-color: #f3f4f6; color: #374151;"
-
-        return [color if column == "Status" else "" for column in row.index]
-
-    return df.style.apply(color_row, axis=1)
-
-
-# ================= MAIN APP =================
+# ================= MAIN APPLICATION =================
 if uploaded_pdf:
 
     try:
-        extracted_text, page_count = pdf_extract(uploaded_pdf)
+        report_text, pages = extract_pdf_text(uploaded_pdf)
 
-        st.success(
-            f"✅ Medical report uploaded successfully! | {uploaded_pdf.name}"
-        )
+        st.success("✅ PDF uploaded successfully")
 
-        with st.expander("🔎 View Extracted Report Text"):
-            if extracted_text:
-                st.text_area(
-                    "Extracted PDF text",
-                    extracted_text[:20000],
-                    height=260,
-                    disabled=True
-                )
-            else:
-                st.warning(
-                    "No selectable text found. This may be a scanned PDF. "
-                    "OCR is not included in this version."
-                )
+        with st.expander("View extracted PDF text"):
+            st.text_area(
+                "Extracted text",
+                report_text,
+                height=200
+            )
 
         # ================= DASHBOARD =================
-        st.markdown(
-            '<div class="section-heading">📊 Medical Analysis Dashboard</div>',
-            unsafe_allow_html=True
-        )
+        st.header("📊 Medical Analysis Dashboard")
 
-        parsed = basic_parse(extracted_text)
+        parsed_rows = parse_lab_rows(report_text)
 
-        c1, c2, c3 = st.columns(3)
+        col1, col2, col3 = st.columns(3)
 
-        c1.metric("📑 PDF Pages", page_count)
-        c2.metric("🔤 Text Characters", f"{len(extracted_text):,}")
-        c3.metric("🧪 Detected Rows", len(parsed))
+        col1.metric("PDF Pages", pages)
+        col2.metric("Text Characters", len(report_text))
+        col3.metric("Detected Test Rows", len(parsed_rows))
 
-        # ================= EDITABLE REFERENCE RANGES =================
-        st.markdown(
-            '<div class="section-heading">🧬 Report Parameters</div>',
-            unsafe_allow_html=True
-        )
+        if parsed_rows:
 
-        st.caption(
-            "Review the extracted values and reference ranges. "
-            "You can correct the reference range if it was extracted incorrectly."
-        )
+            original_df = pd.DataFrame(parsed_rows)
 
-        if parsed:
+            st.header("🧬 Report Parameters")
 
-            initial_df = pd.DataFrame(parsed)
-
-            editable_columns = [
-                "Parameter",
-                "Result",
-                "Unit / Reference text",
-                "Reference Range"
-            ]
+            st.warning(
+                "Review the detected reference ranges. "
+                "Incorrectly extracted ranges must be corrected manually."
+            )
 
             editable_df = st.data_editor(
-                initial_df[editable_columns],
+                original_df[
+                    ["Parameter", "Result", "Unit", "Reference Range"]
+                ],
                 use_container_width=True,
                 hide_index=True,
                 num_rows="fixed",
                 column_config={
                     "Parameter": st.column_config.TextColumn(
-                        "Test Parameter",
                         disabled=True
                     ),
                     "Result": st.column_config.TextColumn(
-                        "Result",
                         disabled=True
                     ),
-                    "Unit / Reference text": st.column_config.TextColumn(
-                        "Unit / Original Text",
+                    "Unit": st.column_config.TextColumn(
                         disabled=True
                     ),
                     "Reference Range": st.column_config.TextColumn(
-                        "Reference Range (Editable)"
+                        help="Edit the range using a format like 12 - 16"
                     )
                 },
-                key="editable_report_table"
+                key="lab_results_editor"
             )
 
-            # Recalculate based on user-reviewed ranges
-            final_rows = []
+            # ================= RECLASSIFY =================
+            results = []
 
             for _, row in editable_df.iterrows():
 
-                low, high, display_range = extract_reference_range(
+                low, high, range_display, _ = extract_range(
                     str(row["Reference Range"])
                 )
 
-                status = classify_result(
+                status = classify(
                     row["Result"],
                     low,
                     high
                 )
 
-                final_rows.append({
+                results.append({
                     "Parameter": row["Parameter"],
                     "Result": row["Result"],
-                    "Unit / Reference text": row["Unit / Reference text"],
-                    "Reference Range": display_range,
+                    "Unit": row["Unit"],
+                    "Reference Range": range_display,
                     "Status": status
                 })
 
-            final_df = pd.DataFrame(final_rows)
+            final_df = pd.DataFrame(results)
 
-            # ================= STATUS SUMMARY =================
-            st.markdown(
-                '<div class="section-heading">🚦 Result Status Overview</div>',
-                unsafe_allow_html=True
-            )
+            # ================= STATUS CARDS =================
+            st.header("🚦 Result Status Overview")
 
-            high_count = int((final_df["Status"] == "HIGH").sum())
-            low_count = int((final_df["Status"] == "LOW").sum())
-            normal_count = int((final_df["Status"] == "NORMAL").sum())
-            unknown_count = int((final_df["Status"] == "UNKNOWN").sum())
+            high_count = (final_df["Status"] == "HIGH").sum()
+            low_count = (final_df["Status"] == "LOW").sum()
+            normal_count = (final_df["Status"] == "NORMAL").sum()
+            unknown_count = (final_df["Status"] == "UNKNOWN").sum()
 
-            m1, m2, m3, m4 = st.columns(4)
+            c1, c2, c3, c4 = st.columns(4)
 
-            m1.metric("🔴 HIGH", high_count)
-            m2.metric("🔵 LOW", low_count)
-            m3.metric("🟢 NORMAL", normal_count)
-            m4.metric("⚪ UNKNOWN", unknown_count)
+            c1.metric("🔴 HIGH", int(high_count))
+            c2.metric("🔵 LOW", int(low_count))
+            c3.metric("🟢 NORMAL", int(normal_count))
+            c4.metric("⚪ UNKNOWN", int(unknown_count))
 
-            # ================= COLOR-CODED TABLE =================
-            st.markdown(
-                '<div class="section-heading">📋 Detailed Results</div>',
-                unsafe_allow_html=True
+            # ================= STATUS TABLE =================
+            st.header("📋 Detailed Medical Results")
+
+            def color_status(value):
+
+                if value == "HIGH":
+                    return "background-color: #fee2e2; color: #991b1b; font-weight: bold"
+
+                if value == "LOW":
+                    return "background-color: #dbeafe; color: #1e40af; font-weight: bold"
+
+                if value == "NORMAL":
+                    return "background-color: #dcfce7; color: #166534; font-weight: bold"
+
+                return "background-color: #f3f4f6; color: #374151; font-weight: bold"
+
+            styled_df = final_df.style.map(
+                color_status,
+                subset=["Status"]
             )
 
             st.dataframe(
-                style_status_table(final_df),
+                styled_df,
                 use_container_width=True,
                 hide_index=True
             )
 
-            st.caption(
-                "Status is calculated only from the reference ranges available "
-                "or manually entered. Verify all values with the original report."
-            )
+            st.markdown("""
+            **Status guide**
+
+            🔴 HIGH: Above the extracted reference range
+
+            🔵 LOW: Below the extracted reference range
+
+            🟢 NORMAL: Within the extracted reference range
+
+            ⚪ UNKNOWN: Reference range not detected
+            """)
 
             # ================= CHART =================
-            st.markdown(
-                '<div class="section-heading">📈 Result Visualization</div>',
-                unsafe_allow_html=True
-            )
+            st.header("📈 Test Result Chart")
 
             chart_df = final_df.copy()
 
@@ -443,55 +429,21 @@ if uploaded_pdf:
                 errors="coerce"
             )
 
-            chart_df = chart_df.dropna(subset=["Numeric Result"])
+            chart_df = chart_df.dropna(
+                subset=["Numeric Result"]
+            )
 
             if not chart_df.empty:
+
                 st.bar_chart(
                     chart_df.set_index("Parameter")["Numeric Result"]
                 )
-            else:
-                st.info("No numeric results are available for charting.")
 
-            # ================= REPORT SUMMARY =================
-            st.markdown(
-                '<div class="section-heading">📝 Report Summary</div>',
-                unsafe_allow_html=True
-            )
-
-            st.markdown("""
-            <div class="summary-banner">
-                <h2>🧾 Uploaded Report Overview</h2>
-                <p>Extracted values and reference range review</p>
-            </div>
-            """, unsafe_allow_html=True)
-
-            s1, s2, s3, s4 = st.columns(4)
-
-            s1.metric("Detected Parameters", len(final_df))
-            s2.metric("PDF Pages", page_count)
-            s3.metric("Text Characters", f"{len(extracted_text):,}")
-            s4.metric("Language", language)
-
-            st.markdown("""
-            <div class="info-card">
-                <h4 style="color:#0b6390">🔍 Important Interpretation Note</h4>
-                <p style="color:#557087">
-                HIGH, LOW, and NORMAL labels are comparisons against reference
-                ranges. They do not diagnose a disease. Clinical interpretation
-                depends on symptoms, age, medical history, and other factors.
-                </p>
-            </div>
-            """, unsafe_allow_html=True)
-
-            # ================= GEMINI AI EXPLANATION =================
-            st.markdown(
-                '<div class="section-heading">🧠 AI Explanation</div>',
-                unsafe_allow_html=True
-            )
+            # ================= GEMINI EXPLANATION =================
+            st.header("🧠 AI Explanation")
 
             st.caption(
-                "Gemini can explain the report in simple language. "
-                "This is educational and not a diagnosis."
+                "Gemini provides educational explanations only."
             )
 
             if st.button(
@@ -500,124 +452,113 @@ if uploaded_pdf:
                 use_container_width=True
             ):
 
-                api_key = st.secrets.get("GEMINI_API_KEY", "")
+                api_key = st.secrets.get(
+                    "GEMINI_API_KEY",
+                    ""
+                )
 
                 if not api_key:
+
                     st.error(
-                        'Gemini API key missing. Add GEMINI_API_KEY in '
-                        'Streamlit Manage app → Settings → Secrets.'
+                        "Gemini API key missing. Add GEMINI_API_KEY "
+                        "in Streamlit Settings → Secrets."
                     )
 
-                elif not extracted_text:
-                    st.error("No text was extracted from the PDF.")
-
                 else:
-
-                    status_summary = final_df.to_string(index=False)
 
                     prompt = f"""
 Explain this medical report in simple {language}.
 
-Educational purpose only.
+This is for educational purposes only.
 
-Do NOT:
-- Diagnose diseases.
-- Prescribe medicines or dosage.
-- Invent reference ranges.
-- Claim that a HIGH or LOW value confirms a disease.
+Do not diagnose diseases.
+Do not prescribe medicines or dosage.
+Do not invent reference ranges.
+Explain abnormal results as possible topics to discuss with a clinician.
+
+Report text:
+{report_text[:15000]}
+
+Extracted results:
+{final_df.to_string(index=False)}
 
 Explain:
-1. Plain-language report overview.
-2. What HIGH, LOW, NORMAL, and UNKNOWN mean in this table.
-3. Results the patient may discuss with a clinician.
-4. Possible general explanations, not diagnoses.
-5. Questions to ask a doctor.
-6. General safe next steps.
-
-Use only the information provided.
-
-REPORT TEXT:
-{extracted_text[:18000]}
-
-REVIEWED RESULT TABLE:
-{status_summary}
+1. General overview.
+2. What HIGH, LOW, NORMAL and UNKNOWN mean.
+3. What the abnormal results may generally relate to.
+4. Questions to discuss with a doctor.
+5. Safe next steps.
 """
 
                     try:
-                        client = genai.Client(api_key=api_key)
+
+                        client = genai.Client(
+                            api_key=api_key
+                        )
 
                         with st.spinner(
-                            "Gemini is preparing the explanation..."
+                            "Gemini is explaining the report..."
                         ):
+
                             response = client.models.generate_content(
                                 model="gemini-2.5-flash",
                                 contents=prompt
                             )
 
-                        answer = response.text or "No explanation returned."
+                        st.session_state["ai_explanation"] = (
+                            response.text or "No explanation returned."
+                        )
 
-                        st.session_state["report_ai_explanation"] = answer
+                    except Exception as error:
 
-                    except Exception as err:
-                        st.error(f"Gemini analysis failed: {err}")
+                        st.error(
+                            f"Gemini analysis failed: {error}"
+                        )
 
-            if st.session_state.get("report_ai_explanation"):
+            if st.session_state.get("ai_explanation"):
+
+                st.subheader("📘 Report Explanation")
 
                 st.markdown(
-                    '<div class="info-card"><h4 style="color:#0b6390">'
-                    '📘 AI Report Explanation</h4></div>',
-                    unsafe_allow_html=True
-                )
-
-                st.markdown(
-                    st.session_state["report_ai_explanation"]
+                    st.session_state["ai_explanation"]
                 )
 
                 st.download_button(
                     "⬇️ Download AI Explanation",
-                    st.session_state["report_ai_explanation"],
-                    file_name="medical_report_explanation.txt",
-                    mime="text/plain",
-                    use_container_width=True
+                    st.session_state["ai_explanation"],
+                    file_name="AI_Report_Explanation.txt",
+                    mime="text/plain"
                 )
 
             # ================= MEDICINE INFORMATION =================
-            st.markdown(
-                '<div class="section-heading">'
-                '💊 High / Low Results — Medicine Information'
-                '</div>',
-                unsafe_allow_html=True
+            st.header("💊 High / Low Results — Medicine Information")
+
+            st.info(
+                "A HIGH or LOW result does not automatically mean "
+                "a disease or that medicine is required. Treatment "
+                "must be decided by a qualified clinician."
             )
 
             st.markdown("""
-            <div class="info-card">
-                <h4 style="color:#b45309">👨‍⚕️ Doctor Review Required</h4>
-                <p style="color:#557087">
-                A HIGH or LOW result alone does not identify a disease or
-                determine the correct medicine. Treatment depends on the cause,
-                symptoms, medical history, and clinician assessment.
-                </p>
-                <p style="color:#557087">
-                This application does not recommend specific medicines or doses.
-                </p>
-                <b>Discuss with your clinician:</b>
-                <ul>
-                    <li>What could explain this result?</li>
-                    <li>Should the test be repeated?</li>
-                    <li>Are additional tests needed?</li>
-                    <li>Is any treatment appropriate?</li>
-                </ul>
-            </div>
-            """, unsafe_allow_html=True)
+            **Questions to ask your doctor:**
 
-            # ================= DOWNLOAD REPORT =================
-            report_text = f"""
+            - What could explain this result?
+            - Should the test be repeated?
+            - Are additional tests needed?
+            - Is treatment appropriate?
+            """)
+
+            # ================= DOWNLOAD SUMMARY =================
+            st.header("📥 Download Report Summary")
+
+            summary = f"""
 AI MEDICAL REPORT SUMMARIZER
-Report File: {uploaded_pdf.name}
-PDF Pages: {page_count}
+
+File: {uploaded_pdf.name}
+PDF pages: {pages}
 Language: {language}
 
-RESULTS TABLE:
+RESULTS:
 {final_df.to_string(index=False)}
 
 HIGH: {high_count}
@@ -625,48 +566,48 @@ LOW: {low_count}
 NORMAL: {normal_count}
 UNKNOWN: {unknown_count}
 
-IMPORTANT:
-This is an educational prototype, not a diagnosis or prescription.
+Educational prototype only.
 Verify results and reference ranges against the original report.
 Consult a qualified healthcare professional.
 """
 
             st.download_button(
-                "📥 Download Report Summary",
-                report_text,
+                "📥 Download Medical Report Summary",
+                summary,
                 file_name="Medical_Report_Summary.txt",
                 mime="text/plain",
                 use_container_width=True
             )
 
         else:
+
             st.warning(
-                "No numeric parameter rows were detected. "
-                "Check the extracted text above."
+                "No reliable test rows with reference ranges were detected. "
+                "This PDF may have a different layout or be scanned."
             )
 
-    except Exception as e:
-        st.error(f"Could not process this PDF: {e}")
+    except Exception as error:
+
+        st.error(f"PDF processing failed: {error}")
 
 else:
 
     st.markdown("""
-    <div class="info-card" style="text-align:center;padding:28px">
-        <div style="font-size:3rem">👨‍⚕️</div>
-        <h2 style="color:#0b6390">Welcome to Your Health Dashboard</h2>
-        <p style="color:#557087">
-        Upload a PDF medical report to view extracted values,
-        HIGH / LOW / NORMAL statuses, charts, and explanations.
-        </p>
-    </div>
-    """, unsafe_allow_html=True)
+    ## 👨‍⚕️ Welcome to Your Health Dashboard
 
-# ================= FOOTER =================
+    Upload a medical report PDF to see:
+
+    - Test parameters
+    - HIGH / LOW / NORMAL / UNKNOWN status
+    - Reference ranges
+    - Result charts
+    - Gemini AI explanation
+    - Downloadable summary
+    """)
+
 st.divider()
 
-st.markdown("""
-<div class="footer">
-    ✨ TRIVORA 2026 | AI Medical Report Summarizer<br>
-    Designed for educational purposes • Not a substitute for professional medical care
-</div>
-""", unsafe_allow_html=True)
+st.caption(
+    "TRIVORA 2026 | AI Medical Report Summarizer | "
+    "Educational use only — not medical diagnosis or treatment."
+)
