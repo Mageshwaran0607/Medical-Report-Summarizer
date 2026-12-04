@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pymupdf
 import pandas as pd
@@ -12,16 +11,27 @@ st.set_page_config(
 st.title("🩺 AI Medical Report Summarizer")
 st.subheader("Understand your medical reports in simple language")
 
-st.warning(
-    "Educational prototype only. This app does not provide "
-    "medical diagnosis or treatment advice."
+st.info(
+    "Educational prototype only. "
+    "This application does not provide medical diagnosis or treatment advice."
 )
 
-language = st.selectbox(
+# Sidebar
+st.sidebar.title("⚙️ Settings")
+
+language = st.sidebar.selectbox(
     "Choose Summary Language",
     ["English", "Tamil"]
 )
 
+st.sidebar.markdown("---")
+st.sidebar.write("📌 Features")
+st.sidebar.write("📄 PDF Report Upload")
+st.sidebar.write("📊 Report Text Extraction")
+st.sidebar.write("📝 Simple Summary")
+st.sidebar.write("⬇️ Download Summary")
+
+# Upload PDF
 uploaded_file = st.file_uploader(
     "Upload your Medical Report (PDF)",
     type=["pdf"]
@@ -29,69 +39,58 @@ uploaded_file = st.file_uploader(
 
 if uploaded_file is not None:
 
-    try:
-        document = pymupdf.open(
-            stream=uploaded_file.read(),
-            filetype="pdf"
-        )
+    document = pymupdf.open(
+        stream=uploaded_file.read(),
+        filetype="pdf"
+    )
 
-        report_text = ""
+    report_text = ""
 
-        for page in document:
-            report_text += page.get_text()
+    for page in document:
+        report_text += page.get_text()
 
-        st.success("Medical report uploaded successfully!")
+    st.success("Medical report uploaded successfully!")
 
-        st.subheader("📄 Extracted Report Text")
+    st.subheader("📄 Extracted Report Text")
 
-        st.text_area(
-            "Report Information",
-            report_text,
-            height=250
-        )
+    st.text_area(
+        "Report Information",
+        report_text,
+        height=250
+    )
 
-        if st.button("Generate Summary"):
+    st.subheader("📝 Report Summary")
 
-            if report_text.strip():
+    if language == "English":
+        summary = f"""
+        Medical Report Summary
 
-                if language == "English":
-                    summary = (
-                        "Report text extracted successfully.\n\n"
-                        "Please review the laboratory values and "
-                        "reference ranges in the report.\n\n"
-                        "Consult a qualified doctor for medical "
-                        "interpretation. This is not a diagnosis."
-                    )
+        Your uploaded report contains the following extracted information:
 
-                else:
-                    summary = (
-                        "மருத்துவ அறிக்கையின் உரை "
-                        "வெற்றிகரமாக எடுக்கப்பட்டது.\n\n"
-                        "அறிக்கையில் உள்ள பரிசோதனை மதிப்புகள் "
-                        "மற்றும் reference ranges-ஐ பாருங்கள்.\n\n"
-                        "மருத்துவ விளக்கத்திற்கு தகுதியான "
-                        "மருத்துவரை அணுகவும். இது நோயறிதல் அல்ல."
-                    )
+        {report_text[:3000]}
 
-                st.subheader("📋 Report Summary")
+        Please consult a qualified healthcare professional
+        for interpretation of your medical report.
+        """
+    else:
+        summary = f"""
+        மருத்துவ அறிக்கை சுருக்கம்
 
-                st.write(summary)
+        உங்கள் அறிக்கையிலிருந்து பெறப்பட்ட தகவல்கள்:
 
-                st.download_button(
-                    "⬇️ Download Summary",
-                    summary,
-                    file_name="Medical_Report_Summary.txt"
-                )
+        {report_text[:3000]}
 
-            else:
-                st.error(
-                    "No readable text found. "
-                    "This PDF may be scanned."
-                )
+        விளக்கத்திற்கு தகுதியான மருத்துவரை அணுகவும்.
+        """
 
-    except Exception as error:
-        st.error(f"Error reading PDF: {error}")
+    st.write(summary)
 
-st.divider()
+    st.download_button(
+        label="⬇️ Download Summary",
+        data=summary,
+        file_name="Medical_Report_Summary.txt",
+        mime="text/plain"
+    )
 
+st.markdown("---")
 st.caption("TRIVORA 2026 | AI Medical Report Summarizer")
