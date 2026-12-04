@@ -1,118 +1,97 @@
 
 import streamlit as st
-import pandas as pd
 import pymupdf
+import pandas as pd
 
 st.set_page_config(
-    page_title="Medical Report Summarizer",
+    page_title="AI Medical Report Summarizer",
     page_icon="🩺",
     layout="wide"
 )
 
-st.title("🩺 Medical Report Summarizer")
-st.subheader("AI-Powered Medical Report Analysis")
+st.title("🩺 AI Medical Report Summarizer")
+st.subheader("Understand your medical reports in simple language")
 
-st.info(
-    "Educational prototype only. This application does not "
-    "provide medical diagnosis or treatment advice."
+st.warning(
+    "Educational prototype only. This app does not provide "
+    "medical diagnosis or treatment advice."
+)
+
+language = st.selectbox(
+    "Choose Summary Language",
+    ["English", "Tamil"]
 )
 
 uploaded_file = st.file_uploader(
-    "Upload your medical report (PDF)",
+    "Upload your Medical Report (PDF)",
     type=["pdf"]
 )
 
 if uploaded_file is not None:
 
-    document = pymupdf.open(
-        stream=uploaded_file.read(),
-        filetype="pdf"
-    )
+    try:
+        document = pymupdf.open(
+            stream=uploaded_file.read(),
+            filetype="pdf"
+        )
 
-    report_text = ""
+        report_text = ""
 
-    for page in document:
-        report_text += page.get_text()
+        for page in document:
+            report_text += page.get_text()
 
-    st.success("Medical report uploaded successfully!")
+        st.success("Medical report uploaded successfully!")
 
-    st.subheader("Extracted Report Text")
+        st.subheader("📄 Extracted Report Text")
 
-    st.text_area(
-        "Report information",
-        report_text,
-        height=200
-    )
+        st.text_area(
+            "Report Information",
+            report_text,
+            height=250
+        )
 
-    st.divider()
+        if st.button("Generate Summary"):
 
-    st.subheader("CBC Sample Analysis")
+            if report_text.strip():
 
-    data = {
-        "Parameter": [
-            "Hemoglobin", "Red Blood Cell Count",
-            "Total Leukocyte Count", "Platelet Count",
-            "Hematocrit", "MCV", "MCH", "MCHC",
-            "Neutrophils", "Lymphocytes",
-            "Monocytes", "Eosinophils", "Basophils"
-        ],
-        "Result": [
-            14, 4, 3, 159, 35.6, 89, 35,
-            39.3, 79, 43, 6, 6, 1
-        ],
-        "Status": [
-            "NORMAL", "LOW", "LOW", "NORMAL",
-            "LOW", "NORMAL", "HIGH", "HIGH",
-            "HIGH", "NORMAL", "NORMAL", "NORMAL",
-            "NORMAL"
-        ]
-    }
+                if language == "English":
+                    summary = (
+                        "Report text extracted successfully.\n\n"
+                        "Please review the laboratory values and "
+                        "reference ranges in the report.\n\n"
+                        "Consult a qualified doctor for medical "
+                        "interpretation. This is not a diagnosis."
+                    )
 
-    df = pd.DataFrame(data)
+                else:
+                    summary = (
+                        "மருத்துவ அறிக்கையின் உரை "
+                        "வெற்றிகரமாக எடுக்கப்பட்டது.\n\n"
+                        "அறிக்கையில் உள்ள பரிசோதனை மதிப்புகள் "
+                        "மற்றும் reference ranges-ஐ பாருங்கள்.\n\n"
+                        "மருத்துவ விளக்கத்திற்கு தகுதியான "
+                        "மருத்துவரை அணுகவும். இது நோயறிதல் அல்ல."
+                    )
 
-    st.dataframe(df, use_container_width=True)
+                st.subheader("📋 Report Summary")
 
-    st.subheader("Report Summary")
+                st.write(summary)
 
-    col1, col2, col3 = st.columns(3)
+                st.download_button(
+                    "⬇️ Download Summary",
+                    summary,
+                    file_name="Medical_Report_Summary.txt"
+                )
 
-    col1.metric("Normal", 7)
-    col2.metric("High", 3)
-    col3.metric("Low", 3)
+            else:
+                st.error(
+                    "No readable text found. "
+                    "This PDF may be scanned."
+                )
 
-    language = st.selectbox(
-        "Select Summary Language",
-        ["English", "Tamil"]
-    )
-
-    if language == "English":
-        summary = """
-        CBC sample report summary.
-
-        The report contains 13 parameters:
-        7 marked NORMAL, 3 marked HIGH and 3 marked LOW.
-
-        Please consult a qualified doctor for interpretation.
-        This is not a medical diagnosis.
-        """
-    else:
-        summary = """
-        CBC மாதிரி அறிக்கை சுருக்கம்.
-
-        மொத்தம் 13 அளவுருக்கள் உள்ளன:
-        7 சாதாரணம், 3 அதிகம், 3 குறைவு எனக் குறிக்கப்பட்டுள்ளன.
-
-        விளக்கத்திற்கு தகுதியான மருத்துவரை அணுகவும்.
-        இது மருத்துவ நோயறிதல் அல்ல.
-        """
-
-    st.write(summary)
-
-    st.download_button(
-        "Download Summary",
-        summary,
-        file_name="Medical_Report_Summary.txt"
-    )
+    except Exception as error:
+        st.error(f"Error reading PDF: {error}")
 
 st.divider()
-st.caption("TRIVORA 2026 | Medical Report Summarizer")
+
+st.caption("TRIVORA 2026 | AI Medical Report Summarizer")
